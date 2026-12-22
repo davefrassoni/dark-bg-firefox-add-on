@@ -633,6 +633,40 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
+// Tabs whose page a content script can run in. Without the "tabs" permission
+// the URL is only exposed where the extension has host access, so browser
+// pages (chrome://newtab, about:home...) come back with no URL at all.
+async function isScriptableTab(tabId) {
+  let tab;
+  try {
+    tab = await api.tabs.get(tabId);
+  } catch (error) {
+    return true;
+  }
+  const url = (tab && (tab.url || tab.pendingUrl)) || "";
+  return /^(https?|file):/i.test(url) || /^about:blank(\?|$)/i.test(url);
+}
+
+// A browser page (new tab, settings, extensions...) runs no content script,
+// so it never reports: what is on screen there is unknown, not the tab we
+// came from. Without this, typing a URL in a dark new tab page counts as
+// leaving a bright page and the next bright page loads with no guard.
+async function forgetActivationSourceOnBrowserPage(tabId) {
+  if (await isScriptableTab(tabId)) {
+    return;
+  }
+  const tabKey = String(tabId);
+  const current = tabStates[tabKey];
+  if (current && !normalizeBrightness(current.brightness)) {
+    tabStates[tabKey] = {
+      ...current,
+      activationSourceBrightness: null,
+      activationSourceColor: null
+    };
+    persistTabState();
+  }
+}
+
 api.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
   await tabStateReady;
 
@@ -659,6 +693,7 @@ api.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
     color: tabState.color || null
   };
   persistTabState();
+  void forgetActivationSourceOnBrowserPage(tabId);
 
   if (windowActivationSequences[windowKey] !== activationSequence) {
     return;

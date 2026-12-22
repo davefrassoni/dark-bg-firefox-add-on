@@ -154,13 +154,31 @@
     return average ? compositeColors(average, solidColor) : solidColor;
   }
 
-  function detectBrowserCanvasColor() {
-    const colorSchemes = (getComputedStyle(document.documentElement).colorScheme || "")
+  function parseColorSchemes(value) {
+    return (value || "")
       .toLowerCase()
-      .split(/\s+/)
-      .filter((value) => value && value !== "only" && value !== "normal");
+      .split(/[\s,]+/)
+      .filter((scheme) => scheme === "light" || scheme === "dark");
+  }
 
-    if (colorSchemes[0] === "dark") {
+  // The canvas follows the CSS color-scheme property or, when that is
+  // "normal", the <meta name="color-scheme"> tag. Chrome's JSON and
+  // plain-text viewers only set the meta tag ("light dark"), which the
+  // computed style doesn't reflect. With both schemes the browser uses the
+  // system preference.
+  function detectBrowserCanvasColor() {
+    let colorSchemes = parseColorSchemes(
+      getComputedStyle(document.documentElement).colorScheme
+    );
+    if (colorSchemes.length === 0) {
+      const meta = document.querySelector("meta[name='color-scheme' i]");
+      colorSchemes = parseColorSchemes(meta && meta.getAttribute("content"));
+    }
+
+    const usesDark =
+      colorSchemes.includes("dark") &&
+      (!colorSchemes.includes("light") || prefersDarkQuery.matches);
+    if (usesDark) {
       return { r: 18, g: 18, b: 18, a: 1 };
     }
     return { r: 255, g: 255, b: 255, a: 1 };
